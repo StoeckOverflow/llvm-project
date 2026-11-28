@@ -250,7 +250,7 @@ LogicalResult CSEDriver::simplifyOperation(ScopedMapTy &knownValues,
     return failure();
 
   // If the operation is already trivially dead just add it to the erase list.
-  if (isOpTriviallyDeadIncludingPropertySSA(op)) {
+  if (isOpTriviallyDead(op)) {
     opsToErase.push_back(op);
     ++numDCE;
     return success();

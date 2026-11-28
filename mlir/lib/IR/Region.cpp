@@ -142,10 +142,11 @@ void Region::cloneInto(Region *dest, Region::iterator destPos,
           source.getOperands(), operands.begin(),
           [&](Value operand) { return mapper.lookupOrDefault(operand); });
       clone.setOperands(operands);
-      remapPropertySSAValues(&clone, mapper);
 
       for (auto regions : llvm::zip(source.getRegions(), clone.getRegions()))
         std::get<0>(regions).cloneInto(&std::get<1>(regions), mapper);
+      // The owner can refer to its own region arguments through properties.
+      remapPropertySSAValues(&clone, mapper);
     }
   }
 }

@@ -766,7 +766,6 @@ Operation *Operation::clone(IRMapping &mapper, const CloneOptions &options) {
   // Create the new operation.
   auto *newOp = create(getLoc(), getName(), clonedResultTypes, operands, attrs,
                        getPropertiesStorage(), successors, getNumRegions());
-  remapPropertySSAValues(newOp, mapper);
   mapper.map(this, newOp);
 
   // Clone the regions.
@@ -780,6 +779,9 @@ Operation *Operation::clone(IRMapping &mapper, const CloneOptions &options) {
     for (unsigned i = 0, e = getNumResults(); i != e; ++i)
       mapper.map(getResult(i), newOp->getResult(i));
 
+  // Properties on this operation may reference its own region arguments or
+  // results. Remap them after those values have been cloned and added to mapper.
+  remapPropertySSAValues(newOp, mapper);
   return newOp;
 }
 

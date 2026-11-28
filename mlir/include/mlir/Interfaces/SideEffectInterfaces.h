@@ -528,14 +528,10 @@ bool mightHaveEffect(Operation *op, ValueTy value) {
   return hasUnknownEffects(op) || hasEffect<EffectTys...>(op, value);
 }
 
-/// Return true if the given operation is unused, and has no side effects on
+/// Return true if the given operation has no ordinary or property SSA uses
+/// of its results, and has no side effects on
 /// memory that prevent erasing.
 bool isOpTriviallyDead(Operation *op);
-
-/// Return true if the given operation has no native operand users, no property
-/// SSA users of its results, and no side effects on memory that prevent
-/// erasing.
-bool isOpTriviallyDeadIncludingPropertySSA(Operation *op);
 
 /// Return true if the given operation would be dead if unused, and has no side
 /// effects on memory that would prevent erasing. This is equivalent to checking

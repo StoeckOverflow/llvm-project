@@ -481,7 +481,7 @@ bool GreedyPatternRewriteDriver::processWorklist() {
     });
 
     // If the operation is trivially dead - remove it.
-    if (isOpTriviallyDeadIncludingPropertySSA(op)) {
+    if (isOpTriviallyDead(op)) {
       rewriter.eraseOp(op);
       changed = true;
 
