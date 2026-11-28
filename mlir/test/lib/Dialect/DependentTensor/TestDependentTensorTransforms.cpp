@@ -173,7 +173,8 @@ struct TestDependentTensorCloneFuncBoundaryPass
     if (!source)
       return;
 
-    func::FuncOp clone = source.clone();
+    // Exercise the generic operation API, not FuncOp's custom clone wrapper.
+    auto clone = cast<func::FuncOp>(source->clone());
     clone.setName("clone_func_boundary_source_clone");
     module.push_back(clone);
   }
@@ -1038,12 +1039,7 @@ struct TestDependentTensorDceLocalDimsPass
       Value result = op->getResult(0);
       if (!result.getType().isIndex() || !result.use_empty())
         return;
-      // Native use_empty() only sees OpOperand uses. Dependent tensor
-      // properties carry second-class SSA refs, so check those explicitly
-      // before erasing a dimension producer.
-      if (!dependentTensorUseEmpty(result, scope))
-        return;
-      if (!wouldOpBeTriviallyDead(op))
+      if (!isOpTriviallyDead(op))
         return;
       toErase.push_back(op);
     });

@@ -1,4 +1,5 @@
 // RUN: mlir-opt %s -inline | FileCheck %s --implicit-check-not=func.call
+// RUN: mlir-opt %s -inline -canonicalize -cse | FileCheck %s --implicit-check-not=func.call
 // CHECK-LABEL: func.func @forward
 // CHECK: return %arg1 : tensor<?xf32>
 func.func private @identity(%n: index, %t: tensor<?xf32>) -> tensor<?xf32>
