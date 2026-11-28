@@ -55,6 +55,27 @@ The `*.mlir-timing.txt` files contain MLIR pass timing JSON from
 accepting the explicit strides used by `dependent-strided-conv2d.mlir`, including
 the dynamic unit stride. It uses flat rank-zero buffer arguments and logical
 carrier ranks 6/4/4. Lower it with `MEMREF_PIPELINE` from `compare.py`; compare
-with the dependent input using `DIRECT_DEPENDENT_PIPELINE`. The default
-comparison script still uses the original paper inputs. This controls stride
+with the dependent input using `DIRECT_DEPENDENT_PIPELINE`. The comparison script retains the original paper inputs and adds this as the
+`matched_baseline_strided` route. This controls stride
 computation but does not equalize lowered ABIs or address-arithmetic flags.
+
+## Stage metrics in the existing comparison
+
+`compare.py` now writes `table.md` from the same `results.json` and saved IR.
+Each route has a `stages` object with raw LLVM-dialect operations, operations
+after `canonicalize,cse`, raw LLVM instructions, and optimized LLVM instructions.
+Printed line counts remain available but are not labeled operation counts.
+MLIR counts exclude module/function containers; LLVM counts include phi and
+terminator instructions. Existing flat metric fields are preserved for plots.
+
+Cleanup creates `<stem>.cleaned.llvm.mlir` using that route's MLIR executable.
+The O3 results reuse the existing `<stem>.opt.ll`; cleanup is a separate branch,
+not an extra predecessor of LLVM optimization. `stage_commands` and
+`measurement_provenance` record commands, versions, hashes and revision state.
+Use `--trace-unswitch` to save diagnostic loop-unswitch dumps outside the timed
+runs. Build `mlir-refinement-benchmark` first or pass `--metrics-tool`.
+
+The table separates original structural inputs from the matched-stride comparison.
+The latter compares `matched_baseline_strided` with the existing `direct_strided`
+route; it does not silently replace the original baseline. ABI and arithmetic
+flags remain different, so equal counts alone do not imply semantic equivalence.

@@ -13,10 +13,11 @@ python3 "${ROOT}/mlir/examples/dependent-memref-matmul/compare.py" \
   --n 128 --k 128 --m 128 --repeats 10 --skip-run \
   --out "${ROOT}/mlir/examples/dependent-memref-matmul/artifacts/archive/${STAMP}" \
   --baseline-mlir-opt "${BASELINE_MLIR_OPT}" \
-  --dependent-mlir-opt "${DEPENDENT_MLIR_OPT}"
+  --dependent-mlir-opt "${DEPENDENT_MLIR_OPT}" \
+  --metrics-tool "${DEPENDENT_BUILD}/bin/mlir-refinement-benchmark"
 
 python3 "${ROOT}/mlir/examples/dependent-memref-conv2d/compare.py" \
   --out "${ROOT}/mlir/examples/dependent-memref-conv2d/artifacts/archive/${STAMP}" \
   --baseline-mlir-opt "${BASELINE_MLIR_OPT}" \
-  --dependent-mlir-opt "${DEPENDENT_MLIR_OPT}"
-
+  --dependent-mlir-opt "${DEPENDENT_MLIR_OPT}" \
+  --metrics-tool "${DEPENDENT_BUILD}/bin/mlir-refinement-benchmark"

@@ -15,5 +15,5 @@ cmake -S "${ROOT}/llvm" \
   -DLLVM_BUILD_EXAMPLES=OFF \
   -DMLIR_ENABLE_BINDINGS_PYTHON=0
 
-ninja -C "${DEPENDENT_BUILD}" mlir-opt mlir-translate opt clang
+ninja -C "${DEPENDENT_BUILD}" mlir-opt mlir-translate mlir-refinement-benchmark opt clang
 

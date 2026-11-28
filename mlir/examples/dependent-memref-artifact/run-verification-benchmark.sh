@@ -27,3 +27,11 @@ python3 "${EXP}/plot.py" \
   --input "${OUT}/summary.csv" \
   --out "${OUT}/plots"
 
+
+# Keep isolated costs separate from lowering, under the same experiment archive.
+for MODE in verification bookkeeping; do
+  python3 "${EXP}/run-benchmarks.py" \
+    --mode "${MODE}" --out "${OUT}" \
+    --measurement-tool "${DEPENDENT_BUILD}/bin/mlir-refinement-benchmark" \
+    --warmups "${WARMUPS:-50}" --repetitions "${REPETITIONS:-1000}"
+done

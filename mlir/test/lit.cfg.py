@@ -190,6 +190,7 @@ tools = [
     "llvm-strings",
     "mlir-tblgen",
     "mlir-translate",
+    "mlir-refinement-benchmark",
     "mlir-lsp-server",
     "mlir-capi-execution-engine-test",
     "mlir-capi-global-constructors-test",

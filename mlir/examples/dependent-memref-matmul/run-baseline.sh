@@ -13,6 +13,7 @@ K="${K:-${N}}"
 M="${M:-${N}}"
 REPEATS="${REPEATS:-10}"
 BUILD_ONLY=0
+EMIT_ONLY=0
 PIPELINE='builtin.module(one-shot-bufferize{bufferize-function-boundaries},func.func(convert-scf-to-cf,convert-arith-to-llvm),finalize-memref-to-llvm,convert-func-to-llvm,convert-cf-to-llvm,reconcile-unrealized-casts)'
 
 while [[ $# -gt 0 ]]; do
@@ -36,6 +37,10 @@ while [[ $# -gt 0 ]]; do
   --repeats)
     REPEATS="$2"
     shift 2
+    ;;
+  --emit-only)
+    EMIT_ONLY=1
+    shift
     ;;
   --build-only)
     BUILD_ONLY=1
@@ -74,6 +79,11 @@ cp "${SCRIPT_DIR}/baseline-strided-matmul.mlir" \
 
 "${LLVM_OPT}" -O3 -S "${OUT_DIR}/baseline-strided/baseline_matmul_strided.ll" \
   -o "${OUT_DIR}/baseline-strided/baseline_matmul_strided.opt.ll"
+
+# Structural runs need IR only; do not require a native compiler or harness.
+if [[ "${EMIT_ONLY}" -eq 1 ]]; then
+  exit 0
+fi
 
 "${CLANG}" -O3 -Wno-override-module -c "${OUT_DIR}/baseline.opt.ll" \
   -o "${OUT_DIR}/baseline.o"

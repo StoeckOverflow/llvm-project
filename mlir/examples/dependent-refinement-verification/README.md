@@ -220,3 +220,81 @@ Using one prototype binary controls the binary between routes but is not a
 comparison against an unmodified upstream build. Route differences still
 include different memory lowering and calling conventions. Cleanup overhead
 within a route and end-to-end route differences answer different questions.
+
+## Measurement modes
+
+Despite this directory's historical name, its default experiment measures full
+lowering. Different input IR, lowering passes and ABIs prevent interpreting that
+comparison as isolated verification or dependency-maintenance overhead.
+
+The same runner now offers four explicitly separate measurements:
+
+| Mode | Workload | Timing |
+|---|---|---|
+| `lowering` (default) | Existing generated contraction kernels | MLIR internal timing |
+| `end-to-end` | Same contraction kernels | Subprocess wall time through LLVM O3 |
+| `verification` | Matched ordinary IR with optional function-boundary refinements | In-process whole-module verification |
+| `bookkeeping` | Same matched annotation variants | Separate clone, RAUW and destruction timings |
+
+`--llvm-end-to-end` remains a compatible alias for `--mode end-to-end`.
+Existing lowering invocations, CSV fields and plots retain their behavior.
+The isolated modes require no generated contraction manifest or upstream binary:
+
+```sh
+python3 mlir/examples/dependent-refinement-verification/run-benchmarks.py \
+  --mode verification --out /tmp/refinement-measurements \
+  --refinement-ranks 2 8 32 --values 1 16 64 \
+  --warmups 50 --repetitions 1000
+
+python3 mlir/examples/dependent-refinement-verification/run-benchmarks.py \
+  --mode bookkeeping --out /tmp/refinement-measurements \
+  --refinement-ranks 2 8 32 --values 1 16 64 \
+  --warmups 50 --repetitions 1000
+```
+
+These modes write `verification/` and `bookkeeping/` beneath `--out`, each with
+`samples.csv`, `summary.csv`, source snapshots and `run_config.json`. The runner
+calls `generate.py` to save the exact inputs and a manifest in `generated/`. A mode's
+output directory must be new to prevent accidental overwrites. Use
+`--warmups 1 --repetitions 5` for smoke checks. `--refinement-ranks` means actual
+tensor ranks; the existing `--ranks` option still means contraction ranks and is
+not accepted for isolated modes. `--values` controls the total tensor arguments;
+each size is measured with zero, one, and all arguments annotated (deduplicated
+when there is only one argument).
+
+Ordinary operations and uses are identical between annotation variants. The
+existing `generate.py` creates these controlled fixtures; it does not strip
+required properties from dependent operations. The C++ backend loads the files,
+checks argument layout and property-reference counts, and measures them. The ablation exercises function-boundary
+checks, not every dependent operation or loop contract, and remains separate
+from application-level lowering results.
+
+Parsing happens once outside verification timing. Clone/RAUW/destruction timing
+excludes input preparation, output, and post-operation correctness checks.
+Destruction timing includes ordinary module destruction as well as unlinking
+property uses. Annotation variants are shuffled for every repetition; bookkeeping
+actions are interleaved too. The runner shuffles problem sizes and records the
+seed, machine/build settings, executable hash, raw samples, median/IQR and
+absolute differences of medians against unannotated IR. These differences are
+not paired confidence intervals. Small timings remain sensitive to clock and
+allocator effects; run publication experiments on an idle machine.
+
+The existing artifact `run-verification-benchmark.sh` runs all three MLIR timing
+modes in one archive: default lowering at the root, then the two isolated
+subdirectories. End-to-end timing remains an explicit opt-in measurement.
+
+To inspect the controlled fixtures without running measurements:
+
+```sh
+python3 mlir/examples/dependent-refinement-verification/generate.py \
+  --mode refinement --ranks 2 8 32 --values 1 16 64 --out /tmp/refinement-inputs
+```
+
+Here `--ranks` selects tensor rank; the generator's default `--mode contraction`
+retains the original contraction-rank meaning. The runner generates its own
+inputs automatically. The backend accepts repeated `--benchmark-input=FILE`
+arguments in zero/one/all annotation order (zero/one for one tensor argument),
+with matching `--rank` and `--values`. File loading and validation are outside
+all timed regions. Shared `benchmark_common.py` handles captured commands,
+provenance, CSV writing and quantiles; stage-specific reporting remains in
+`structural_metrics.py`.

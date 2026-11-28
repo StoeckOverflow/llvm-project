@@ -190,3 +190,24 @@ compile-time comparisons and the wall fields as process-level sanity checks.
 
 Small matrix runtimes are only smoke checks. Use larger matrices and more
 repeats for performance claims.
+
+## Stage metrics in the existing comparison
+
+`compare.py` now writes `table.md` from the same `results.json` and saved IR.
+Each route has a `stages` object with raw LLVM-dialect operations, operations
+after `canonicalize,cse`, raw LLVM instructions, and optimized LLVM instructions.
+Printed line counts remain available but are not labeled operation counts.
+MLIR counts exclude module/function containers; LLVM counts include phi and
+terminator instructions. Existing flat metric fields are preserved for plots.
+
+Cleanup creates `<stem>.cleaned.llvm.mlir` using that route's MLIR executable.
+The O3 results reuse the existing `<stem>.opt.ll`; cleanup is a separate branch,
+not an extra predecessor of LLVM optimization. `stage_commands` and
+`measurement_provenance` record commands, versions, hashes and revision state.
+Use `--trace-unswitch` to save diagnostic loop-unswitch dumps outside the timed
+runs. Build `mlir-refinement-benchmark` first or pass `--metrics-tool`.
+
+`--skip-run` now emits and measures IR without compiling the C harness, so this
+mode needs no `clang` executable. The shell scripts retain `--build-only` for
+users who want a compiled harness without executing it; `--emit-only` stops
+before native compilation.

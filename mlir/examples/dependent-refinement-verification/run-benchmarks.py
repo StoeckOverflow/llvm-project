@@ -12,6 +12,9 @@ import tempfile
 import time
 from pathlib import Path
 
+from isolated import run_isolated
+from benchmark_common import quantile, write_csv
+
 
 TIMING_RE = re.compile(r"^\s*([0-9.]+) \(\s*[0-9.]+%\)\s+(.+?)\s*$")
 TOTAL_RE = re.compile(r"Total Execution Time:\s+([0-9.]+) seconds")
@@ -180,17 +183,6 @@ def run_measured(args, row, repetition: int, out: Path):
     }
 
 
-def quantile(values, fraction: float):
-    if not values:
-        return 0.0
-    ordered = sorted(values)
-    index = (len(ordered) - 1) * fraction
-    lower = int(index)
-    upper = min(lower + 1, len(ordered) - 1)
-    weight = index - lower
-    return ordered[lower] * (1.0 - weight) + ordered[upper] * weight
-
-
 def write_summary(rows, out: Path):
     grouped = {}
     for row in rows:
@@ -230,10 +222,7 @@ def write_summary(rows, out: Path):
             "median_canonicalize_ms": f"{statistics.median(float(r['canonicalize_ms']) for r in group):.6f}",
         })
     path = out / "summary.csv"
-    with path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=summary[0].keys())
-        writer.writeheader()
-        writer.writerows(summary)
+    write_csv(path, summary)
 
 
 def run_llvm_end_to_end(args, rows):
@@ -293,10 +282,7 @@ def run_llvm_end_to_end(args, rows):
         directory.mkdir(parents=True, exist_ok=True)
         measure(row, directory, retain=True)
     (args.out / "llvm_commands.json").write_text(json.dumps(commands, indent=2) + "\n")
-    with (args.out / "llvm_results.csv").open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=results[0].keys())
-        writer.writeheader()
-        writer.writerows(results)
+    write_csv(args.out / "llvm_results.csv", results)
     summary = []
     for row in rows:
         group = [r for r in results if (r["route"], r["rank"]) ==
@@ -309,10 +295,7 @@ def run_llvm_end_to_end(args, rows):
                                      "translate_wall_ms", "opt_wall_ms")},
                         "p25_total_wall_ms": quantile(values, 0.25),
                         "p75_total_wall_ms": quantile(values, 0.75)})
-    with (args.out / "llvm_summary.csv").open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=summary[0].keys())
-        writer.writeheader()
-        writer.writerows(summary)
+    write_csv(args.out / "llvm_summary.csv", summary)
 
 
 def main():
@@ -335,12 +318,33 @@ def main():
                     help="Measure subprocess wall time through LLVM O3 instead.")
     ap.add_argument("--llvm-bin", type=Path, default=repo_root() / "build/bin")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--mode", choices=["lowering", "end-to-end", "verification", "bookkeeping"],
+                    default="lowering", help="Select a distinct measurement within this experiment.")
+    ap.add_argument("--measurement-tool", type=Path,
+                    default=repo_root() / "build/bin/mlir-refinement-benchmark")
+    ap.add_argument("--refinement-ranks", type=int, nargs="+", default=[2, 8, 32],
+                    help="Actual tensor ranks for the controlled annotation ablation.")
+    ap.add_argument("--values", type=int, nargs="+", default=[1, 16, 64],
+                    help="Tensor argument counts for the annotation ablation.")
     args = ap.parse_args()
+    if args.repetitions < 1 or args.warmups < 0:
+        ap.error("repetitions must be positive and warmups nonnegative")
+    if args.llvm_end_to_end:
+        if args.mode not in ("lowering", "end-to-end"):
+            ap.error("--llvm-end-to-end cannot be combined with isolated measurement modes")
+        args.mode = "end-to-end"
+    args.llvm_end_to_end = args.mode == "end-to-end"
+    if args.mode in ("verification", "bookkeeping"):
+        if args.ranks or args.include_canonicalization:
+            ap.error("isolated modes use --refinement-ranks and do not run canonicalization")
+        if min(args.refinement_ranks + args.values) < 1:
+            ap.error("refinement ranks and value counts must be positive")
+        args.out = args.out.resolve()
+        run_isolated(args)
+        return
     args.generated = args.generated.resolve()
     args.out = args.out.resolve()
     args.llvm_bin = args.llvm_bin.resolve()
-    if args.repetitions < 1 or args.warmups < 0:
-        ap.error("repetitions must be positive and warmups nonnegative")
     shared_mlir_opt = args.mlir_opt.resolve() if args.mlir_opt else None
     args.baseline_mlir_opt = (
         args.baseline_mlir_opt or shared_mlir_opt or default_baseline_mlir_opt()
@@ -411,10 +415,7 @@ def main():
         write_timing_output(route_mlir_opt, row, args.out)
 
     results_path = args.out / "results.csv"
-    with results_path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=all_rows[0].keys())
-        writer.writeheader()
-        writer.writerows(all_rows)
+    write_csv(results_path, all_rows)
     write_summary(all_rows, args.out)
     print(f"wrote {results_path}")
 

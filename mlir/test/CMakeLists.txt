@@ -117,6 +117,7 @@ set(MLIR_TEST_DEPENDS
   mlir-lsp-server
   mlir-opt
   mlir-query
+  mlir-refinement-benchmark
   mlir-reduce
   mlir-rewrite
   mlir-tblgen

@@ -204,12 +204,53 @@ def generate(out: Path, ranks):
         writer.writerows(rows)
 
 
+def refinement_input(rank: int, values: int, annotated: int) -> str:
+    """Identical carrier IR across densities; only optional contracts differ."""
+    arguments = [f"%{name}{d}: index" for d in range(rank) for name in ("n", "m")]
+    arguments += [f"%t{i}: {ranked_type(rank, 'tensor')}" for i in range(values)]
+    text = "module { func.func @kernel(" + ", ".join(arguments) + ")"
+    if annotated:
+        dims = ", ".join(f"%n{d}" for d in range(rank))
+        contracts = [f"%t{i} : #tensor<[{dims}], f32>" for i in range(annotated)]
+        text += " #types[" + ", ".join(contracts) + "]"
+    text += " {\n"
+    for d in range(rank):
+        text += f"%a{d} = arith.addi %n{d}, %m{d} : index\n"
+    return text + "return } }\n"
+
+
+def generate_refinement_inputs(out: Path, ranks, value_counts):
+    """Save zero/sparse/dense inputs in the order expected by the timing tool."""
+    out.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for rank in ranks:
+        for values in value_counts:
+            for annotated in sorted({0, 1, values}):
+                path = out / f"refinement-r{rank}-v{values}-a{annotated}.mlir"
+                path.write_text(refinement_input(rank, values, annotated))
+                rows.append(dict(rank=rank, values=values, annotated_values=annotated,
+                                 property_references=rank * annotated, path=str(path.resolve())))
+    with (out / "manifest.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=rows[0])
+        writer.writeheader()
+        writer.writerows(rows)
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=Path("artifacts/generated"))
     ap.add_argument("--ranks", type=int, nargs="+", default=[1, 2, 4, 8, 16, 24, 32])
+    ap.add_argument("--mode", choices=["contraction", "refinement"], default="contraction")
+    ap.add_argument("--values", type=int, nargs="+", default=[1, 16, 64],
+                    help="Total tensor arguments for refinement inputs.")
     args = ap.parse_args()
-    generate(args.out, args.ranks)
+    if any(n <= 0 for n in args.ranks + args.values):
+        ap.error("ranks and values must be positive")
+    if args.mode == "refinement":
+        generate_refinement_inputs(args.out, args.ranks, args.values)
+    else:
+        generate(args.out, args.ranks)
 
 
 if __name__ == "__main__":

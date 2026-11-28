@@ -3,8 +3,14 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
+
+# Share measurement logic while retaining each experiment's existing entry point.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "dependent-memref-artifact"))
+from benchmark_common import run as run_command, tool_provenance
+from structural_metrics import collect_stages, write_table
 
 
 BASELINE_PIPELINE = "builtin.module(one-shot-bufferize{bufferize-function-boundaries},func.func(convert-scf-to-cf,convert-arith-to-llvm),finalize-memref-to-llvm,convert-func-to-llvm,convert-cf-to-llvm,reconcile-unrealized-casts)"
@@ -14,12 +20,7 @@ DIRECT_DEPENDENT_PIPELINE = "builtin.module(lower-dependent-memref-to-llvm,func.
 
 
 def run(command, **kwargs):
-    result = subprocess.run(
-        command, check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        **kwargs,
-    )
-    return result.stdout
-
+    return run_command(command, **kwargs).stdout
 
 def repo_root_from(script_dir):
     return Path(run(["git", "-C", str(script_dir), "rev-parse", "--show-toplevel"]).strip())
@@ -174,6 +175,10 @@ def main():
                         help="Upstream/main mlir-opt used for baseline routes.")
     parser.add_argument("--dependent-mlir-opt", type=Path, default=None,
                         help="Prototype mlir-opt used for dependent routes.")
+    parser.add_argument("--metrics-tool", type=Path,
+                        help="Parsed IR counter (defaults to build/bin/mlir-refinement-benchmark).")
+    parser.add_argument("--trace-unswitch", action="store_true",
+                        help="Save loop-unswitch diagnostics outside timed measurements.")
     args = parser.parse_args()
 
     script_dir = Path(__file__).resolve().parent
@@ -184,6 +189,8 @@ def main():
     require_tool("baseline mlir-opt", baseline_mlir_opt)
     require_tool("dependent mlir-opt", dependent_mlir_opt)
     llvm_opt = Path(os.environ.get("LLVM_OPT", repo_root / "build/bin/opt"))
+    metrics_tool = (args.metrics_tool or repo_root / "build/bin/mlir-refinement-benchmark").resolve()
+    require_tool("IR metrics tool", metrics_tool)
     out_dir = args.out or script_dir / "artifacts"
     out_dir.mkdir(parents=True, exist_ok=True)
     k = args.k if args.k is not None else args.n
@@ -202,7 +209,7 @@ def main():
         str(args.repeats),
     ]
     if args.skip_run:
-        common.append("--build-only")
+        common.append("--emit-only")
 
     dependent_output = run([str(script_dir / "run-dependent.sh"), *common], env=route_env(dependent_mlir_opt))
     baseline_output = run([str(script_dir / "run-baseline.sh"), *common], env=route_env(baseline_mlir_opt))
@@ -336,6 +343,21 @@ def main():
         - result["dependent"]["llvm_opt_ir_extractvalue"],
     }
 
+    for key, directory, stem, tool in [
+        ("baseline", out_dir, "baseline", baseline_mlir_opt),
+        ("dependent", out_dir, "dependent", dependent_mlir_opt),
+        ("baseline_strided", out_dir / "baseline-strided", "baseline_matmul_strided", baseline_mlir_opt),
+        ("direct_strided", out_dir / "direct-strided", "dependent_matmul_strided", dependent_mlir_opt),
+    ]:
+        metrics = result[key] if key in result else result["structural_artifacts"][key]
+        metrics.update(collect_stages(directory, stem, tool, metrics_tool,
+                                      llvm_opt, args.trace_unswitch))
+    write_table(out_dir / "table.md", [("Original structural inputs", result["structural_artifacts"])])
+    result["measurement_provenance"] = tool_provenance({
+        "baseline_mlir_opt": baseline_mlir_opt, "dependent_mlir_opt": dependent_mlir_opt,
+        "metrics_tool": metrics_tool, "llvm_opt": llvm_opt,
+        "mlir_translate": Path(os.environ.get("MLIR_TRANSLATE", repo_root / "build/bin/mlir-translate")),
+    })
     report_path = out_dir / "results.json"
     report_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
 

@@ -3,8 +3,14 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
+
+# Share measurement logic while retaining each experiment's existing entry point.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "dependent-memref-artifact"))
+from benchmark_common import run as run_command, tool_provenance
+from structural_metrics import collect_stages, write_table
 
 BASELINE_PIPELINE = "builtin.module(one-shot-bufferize{bufferize-function-boundaries},func.func(convert-scf-to-cf,convert-arith-to-llvm),finalize-memref-to-llvm,convert-func-to-llvm,convert-cf-to-llvm,reconcile-unrealized-casts)"
 MEMREF_PIPELINE = "builtin.module(func.func(convert-scf-to-cf,convert-arith-to-llvm),finalize-memref-to-llvm,convert-func-to-llvm,convert-cf-to-llvm,reconcile-unrealized-casts)"
@@ -12,9 +18,7 @@ DEPENDENT_PIPELINE = "builtin.module(convert-dependent-tensor-to-dependent-memre
 DIRECT_DEPENDENT_PIPELINE = "builtin.module(lower-dependent-memref-to-llvm,func.func(convert-scf-to-cf,convert-arith-to-llvm),reconcile-unrealized-casts)"
 
 
-def run(command, **kwargs):
-    return subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs)
-
+run = run_command
 
 def default_baseline_mlir_opt(repo_root):
     worktree_build = repo_root.parent / "llvm-project-main" / "build_mlir_baseline" / "bin" / "mlir-opt"
@@ -33,7 +37,7 @@ def require_tool(label, path):
 
 
 def mlir_opt_for_route(name, baseline_mlir_opt, dependent_mlir_opt):
-    if name in {"baseline", "baseline_strided"}:
+    if name in {"baseline", "baseline_strided", "matched_baseline_strided"}:
         return baseline_mlir_opt
     return dependent_mlir_opt
 
@@ -159,6 +163,10 @@ def main():
                         help="Upstream/main mlir-opt used for baseline routes.")
     parser.add_argument("--dependent-mlir-opt", type=Path, default=None,
                         help="Prototype mlir-opt used for dependent routes.")
+    parser.add_argument("--metrics-tool", type=Path,
+                        help="Parsed IR counter (defaults to build/bin/mlir-refinement-benchmark).")
+    parser.add_argument("--trace-unswitch", action="store_true",
+                        help="Save loop-unswitch diagnostics outside timed measurements.")
     args = parser.parse_args()
 
     script_dir = Path(__file__).resolve().parent
@@ -170,6 +178,8 @@ def main():
     require_tool("dependent mlir-opt", dependent_mlir_opt)
     mlir_translate = Path(os.environ.get("MLIR_TRANSLATE", repo_root / "build/bin/mlir-translate"))
     llvm_opt = Path(os.environ.get("LLVM_OPT", repo_root / "build/bin/opt"))
+    metrics_tool = (args.metrics_tool or repo_root / "build/bin/mlir-refinement-benchmark").resolve()
+    require_tool("IR metrics tool", metrics_tool)
     out_dir = args.out or script_dir / "artifacts"
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -177,6 +187,7 @@ def main():
         "baseline": ("baseline-conv2d.mlir", "baseline_conv2d_kernel", BASELINE_PIPELINE),
         "dependent": ("dependent-conv2d.mlir", "dependent_conv2d_kernel", DEPENDENT_PIPELINE),
         "baseline_strided": ("baseline-strided-conv2d.mlir", "baseline_conv2d_strided", MEMREF_PIPELINE),
+        "matched_baseline_strided": ("matched-baseline-strided-conv2d.mlir", "matched_baseline_conv2d", MEMREF_PIPELINE),
         "direct_strided": ("dependent-strided-conv2d.mlir", "dependent_conv2d_strided", DIRECT_DEPENDENT_PIPELINE),
     }
 
@@ -201,8 +212,19 @@ def main():
         metrics["mlir_opt_path"] = str(route_mlir_opt)
         metrics["mlir_pipeline"] = pipeline
         metrics["mlir_opt"] = measure_mlir_opt(timing_cmd, timing_path)
+        metrics.update(collect_stages(route_dir, stem, route_mlir_opt, metrics_tool,
+                                      llvm_opt, args.trace_unswitch))
         result["routes"][name] = metrics
 
+    write_table(out_dir / "table.md", [
+        ("Original structural inputs", {k: result["routes"][k] for k in ("baseline_strided", "direct_strided")}),
+        ("Matched strides (ABI and flags remain different)", {k: result["routes"][k] for k in ("matched_baseline_strided", "direct_strided")}),
+    ])
+    result["measurement_provenance"] = tool_provenance({
+        "baseline_mlir_opt": baseline_mlir_opt, "dependent_mlir_opt": dependent_mlir_opt,
+        "metrics_tool": metrics_tool, "llvm_opt": llvm_opt,
+        "mlir_translate": Path(os.environ.get("MLIR_TRANSLATE", repo_root / "build/bin/mlir-translate")),
+    })
     report_path = out_dir / "results.json"
     report_path.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(f"wrote={report_path}")

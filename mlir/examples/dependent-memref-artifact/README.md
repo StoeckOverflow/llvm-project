@@ -86,3 +86,34 @@ REPETITIONS         default: 1000 for verification
 WARMUPS             default: 50 for verification
 ```
 
+## Benchmark measurements
+
+The experiment entry points provide structural and compile-time measurements:
+
+- Matmul and Conv2D `compare.py` write parsed stage counts and `table.md` beside
+  their existing `results.json`. Conv2D includes a separately named matched-stride
+  baseline. Saved LLVM IR is reused; reporting does not rerun LLVM optimization.
+- `dependent-refinement-verification/run-benchmarks.py` supports `lowering`,
+  `end-to-end`, `verification`, and `bookkeeping` modes. The latter two are a
+  controlled annotation ablation within the compile-time experiment, not new
+  application workloads. They share its archive, repetition and warmup settings.
+- `run-all.sh` invokes the structural and compile-time harnesses, including
+  lowering, verification, and bookkeeping measurements. End-to-end timing
+  through LLVM O3 is available explicitly through `--mode end-to-end`.
+
+Build `mlir-refinement-benchmark` alongside the existing tools:
+
+```sh
+ninja -C build mlir-opt mlir-translate opt mlir-refinement-benchmark
+```
+
+For commands and output definitions, see the
+[matmul experiment](../dependent-memref-matmul/README.md),
+[Conv2D experiment](../dependent-memref-conv2d/README.md), and
+[compile-time experiment](../dependent-refinement-verification/README.md#measurement-modes).
+
+The C++ tool is a shared backend: it parses IR to count actual operations and
+instructions, or measures verification/reference maintenance in-process. Python
+handles experiment configuration and reporting. `--metrics-tool` on the
+structural scripts and `--measurement-tool` on the compile-time runner override
+its default path. The artifact build script builds it automatically.
