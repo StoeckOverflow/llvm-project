@@ -30,7 +30,7 @@ def read_rows(path: Path):
 
 
 def plot(rows, x_key, y_key, ylabel, out: Path, stem: str):
-    fig, ax = plt.subplots(figsize=(6.2, 3.8))
+    fig, ax = plt.subplots(figsize=(6.2, 3.0))
     for route in LABELS:
         subset = sorted([r for r in rows if r["route"] == route], key=lambda r: r[x_key])
         if not subset:
@@ -72,7 +72,7 @@ def main():
     rows = read_rows(args.input)
     rank_key = "max_carrier_rank" if "max_carrier_rank" in rows[0] else "rank"
     plot(rows, rank_key, "median_total_ms",
-         "median MLIR lowering compile time [ms]", args.out,
+         "median MLIR lowering\ncompile time [ms]", args.out,
          "mlir-lowering-compile-time-vs-dimensions")
 
 

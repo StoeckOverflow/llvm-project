@@ -37,7 +37,7 @@ def require_tool(label, path):
 
 
 def mlir_opt_for_route(name, baseline_mlir_opt, dependent_mlir_opt):
-    if name in {"baseline", "baseline_strided", "matched_baseline_strided"}:
+    if name in {"baseline", "baseline_strided"}:
         return baseline_mlir_opt
     return dependent_mlir_opt
 
@@ -187,7 +187,6 @@ def main():
         "baseline": ("baseline-conv2d.mlir", "baseline_conv2d_kernel", BASELINE_PIPELINE),
         "dependent": ("dependent-conv2d.mlir", "dependent_conv2d_kernel", DEPENDENT_PIPELINE),
         "baseline_strided": ("baseline-strided-conv2d.mlir", "baseline_conv2d_strided", MEMREF_PIPELINE),
-        "matched_baseline_strided": ("matched-baseline-strided-conv2d.mlir", "matched_baseline_conv2d", MEMREF_PIPELINE),
         "direct_strided": ("dependent-strided-conv2d.mlir", "dependent_conv2d_strided", DIRECT_DEPENDENT_PIPELINE),
     }
 
@@ -217,8 +216,7 @@ def main():
         result["routes"][name] = metrics
 
     write_table(out_dir / "table.md", [
-        ("Original structural inputs", {k: result["routes"][k] for k in ("baseline_strided", "direct_strided")}),
-        ("Matched strides (ABI and flags remain different)", {k: result["routes"][k] for k in ("matched_baseline_strided", "direct_strided")}),
+        ("Strided memref comparison", {k: result["routes"][k] for k in ("baseline_strided", "direct_strided")}),
     ])
     result["measurement_provenance"] = tool_provenance({
         "baseline_mlir_opt": baseline_mlir_opt, "dependent_mlir_opt": dependent_mlir_opt,
