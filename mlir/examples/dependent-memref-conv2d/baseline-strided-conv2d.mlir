@@ -8,31 +8,34 @@ func.func @baseline_conv2d_strided(
     %kw : index,
     %oh : index,
     %ow : index,
-    %Xflat : memref<?xf32>,
-    %Kflat : memref<?xf32>,
-    %Yflat : memref<?xf32>) {
+    %x_stride0 : index,
+    %x_stride1 : index,
+    %x_stride2 : index,
+    %unit_stride : index,
+    %k_stride0 : index,
+    %k_stride1 : index,
+    %k_stride2 : index,
+    %y_stride0 : index,
+    %y_stride1 : index,
+    %y_stride2 : index,
+    %X : memref<?x?x?x?x?x?xf32>,
+    %K : memref<?x?x?x?xf32>,
+    %Y : memref<?x?x?x?xf32>) {
   %c0 = arith.constant 0 : index
   %c1 = arith.constant 1 : index
   %zero = arith.constant 0.0 : f32
-  %hw = arith.muli %h, %w : index
-  %chw = arith.muli %cin, %hw : index
-  %khkw = arith.muli %kh, %kw : index
-  %cin_khkw = arith.muli %cin, %khkw : index
-  %ohow = arith.muli %oh, %ow : index
-  %cout_ohow = arith.muli %cout, %ohow : index
-
-  %X = memref.reinterpret_cast %Xflat to
+  %Xview = memref.reinterpret_cast %X to
       offset: [%c0], sizes: [%n, %cin, %oh, %ow, %kh, %kw],
-      strides: [%chw, %hw, %w, %c1, %w, %c1]
-      : memref<?xf32> to memref<?x?x?x?x?x?xf32, strided<[?, ?, ?, ?, ?, ?], offset: ?>>
-  %K = memref.reinterpret_cast %Kflat to
+      strides: [%x_stride0, %x_stride1, %x_stride2, %unit_stride, %x_stride2, %unit_stride]
+      : memref<?x?x?x?x?x?xf32> to memref<?x?x?x?x?x?xf32, strided<[?, ?, ?, ?, ?, ?], offset: ?>>
+  %Kview = memref.reinterpret_cast %K to
       offset: [%c0], sizes: [%cout, %cin, %kh, %kw],
-      strides: [%cin_khkw, %khkw, %kw, %c1]
-      : memref<?xf32> to memref<?x?x?x?xf32, strided<[?, ?, ?, ?], offset: ?>>
-  %Y = memref.reinterpret_cast %Yflat to
+      strides: [%k_stride0, %k_stride1, %k_stride2, %unit_stride]
+      : memref<?x?x?x?xf32> to memref<?x?x?x?xf32, strided<[?, ?, ?, ?], offset: ?>>
+  %Yview = memref.reinterpret_cast %Y to
       offset: [%c0], sizes: [%n, %cout, %oh, %ow],
-      strides: [%cout_ohow, %ohow, %ow, %c1]
-      : memref<?xf32> to memref<?x?x?x?xf32, strided<[?, ?, ?, ?], offset: ?>>
+      strides: [%y_stride0, %y_stride1, %y_stride2, %unit_stride]
+      : memref<?x?x?x?xf32> to memref<?x?x?x?xf32, strided<[?, ?, ?, ?], offset: ?>>
 
   scf.for %n_idx = %c0 to %n step %c1 {
     scf.for %co = %c0 to %cout step %c1 {
@@ -41,9 +44,9 @@ func.func @baseline_conv2d_strided(
           %sum_ci = scf.for %ci = %c0 to %cin step %c1 iter_args(%acc_ci = %zero) -> (f32) {
             %sum_kh = scf.for %kh_idx = %c0 to %kh step %c1 iter_args(%acc_kh = %acc_ci) -> (f32) {
               %sum_kw = scf.for %kw_idx = %c0 to %kw step %c1 iter_args(%acc_kw = %acc_kh) -> (f32) {
-                %x = memref.load %X[%n_idx, %ci, %oh_idx, %ow_idx, %kh_idx, %kw_idx]
+                %x = memref.load %Xview[%n_idx, %ci, %oh_idx, %ow_idx, %kh_idx, %kw_idx]
                     : memref<?x?x?x?x?x?xf32, strided<[?, ?, ?, ?, ?, ?], offset: ?>>
-                %k = memref.load %K[%co, %ci, %kh_idx, %kw_idx]
+                %k = memref.load %Kview[%co, %ci, %kh_idx, %kw_idx]
                     : memref<?x?x?x?xf32, strided<[?, ?, ?, ?], offset: ?>>
                 %mul = arith.mulf %x, %k : f32
                 %next = arith.addf %acc_kw, %mul : f32
@@ -53,7 +56,7 @@ func.func @baseline_conv2d_strided(
             }
             scf.yield %sum_kh : f32
           }
-          memref.store %sum_ci, %Y[%n_idx, %co, %oh_idx, %ow_idx]
+          memref.store %sum_ci, %Yview[%n_idx, %co, %oh_idx, %ow_idx]
               : memref<?x?x?x?xf32, strided<[?, ?, ?, ?], offset: ?>>
         }
       }
